@@ -27,7 +27,7 @@ The play area is three quarters of the arcade's size, in the middle of the scree
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
-Donkey Kong Jr. is Nintendo's. The plugin contains none of the game. It reads your ROM set from the card each time it starts.
+Donkey Kong Jr. is a trademark of its owner. This plugin isn't made or approved by them. It contains none of the game and reads your ROM set from the card each time it starts.
 
 Source: <https://github.com/plasticbugs/parrot-plugin-dkongjr>
 

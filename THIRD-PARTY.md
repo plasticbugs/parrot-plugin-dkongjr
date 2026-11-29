@@ -11,7 +11,8 @@ also BSD-3-Clause:
 | `src/mcs48_core.h` | `src/devices/cpu/mcs48/mcs48.cpp` (the 8035) | Dan Boris, Mirko Buffoni, Aaron Giles, Couriersud |
 | `src/z80_core.h` | `src/devices/cpu/z80/z80.cpp` (the Z80's flags) | Juergen Buchmueller |
 
-No part of the game (Nintendo's) is in this repository. The plugin and
+Donkey Kong Jr. is a trademark of its owner. This plugin isn't made or
+approved by them. No part of the game is in this repository. The plugin and
 its tests read the user's own ROM set and never write it anywhere.
 
 The plugin template it
