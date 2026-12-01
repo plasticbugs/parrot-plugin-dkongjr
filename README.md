@@ -25,6 +25,7 @@ The play area is three quarters of the arcade's size, in the middle of the scree
 - The board, its sound circuits, the 8035 and the Z80 follow MAME 0.288: `dkong.cpp`, `dkong_a.cpp` and `dkong_v.cpp` by Couriersud, the discrete sound modules by K. Wilkins, Couriersud, Derrick Renaud and Frank Palazzolo, `mcs48.cpp` by Dan Boris, Mirko Buffoni, Aaron Giles and Couriersud, and `z80.cpp` by Juergen Buchmueller. BSD 3-Clause: <https://github.com/mamedev/mame/tree/mame0288>
 - Parrot Cart plugin template and SDK, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
+- OGX-Mini's Xbox pad drivers, by wiredOpposite, OpenStickCommunity, Jason Skuby and Ryan Wendland, MIT: <https://github.com/wiredopposite/OGX-Mini>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
 Donkey Kong Jr. is a trademark of its owner. This plugin isn't made or approved by them. It contains none of the game and reads your ROM set from the card each time it starts.
