@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Parrot Cart
 //
 // Donkey Kong Jr.: Nintendo's 1982 arcade game on the ColecoVision, from
-// your own MAME set (dkongjr.zip, or its files, in /DKONGJR on the card).
+// your own MAME set (dkongjr.zip, or its files: NEEDS /ARCADE/dkongjr.zip,
+// wherever the menu found it, or under an older menu /ARCADE, then
+// /DKONGJR).
 //
 // The board (src/jr.c: its Z80, its 8035 and their memory, as MAME 0.288's
 // dkong.cpp has them) runs here at its own speed; src/jrsnd.c is the sound
@@ -168,35 +170,73 @@ static const char *start_card(void) {
     return NULL;
 }
 
-// what went wrong, or NULL with every ROM found
-#define MISSING "SOME OF THE SET IS MISSING:"
-static const char *load_roms(void) {
-    if (fs_dir_open_path(&fs, &dir, HOME) != FS_OK) return "THERE'S NO " HOME " FOLDER";
-    fs_file_t e;
-    while (fs_dir_next(&fs, &dir, &e) == 1) {
-        if (e.is_dir || dir.lname[0] == '.') continue;
-        if (ends_with(dir.lname, ".zip")) {
-            if (e.size > 0x400000 || !read_file(&e, PS_ZIP)) continue;
-            swzip_entry_t z;
-            for (int i = 0; swzip_entry(PS_ZIP, (uint32_t)e.size, i, &z); i++) {
-                const int k = jr_rom_find(z.usize, z.crc);
-                if (k < 0 || found[k]) continue;
-                uint8_t *slot = PS_FILES + k * 0x10000;
-                if (swzip_read(&z, slot) && jr_crc32(slot, z.usize, 0) == z.crc) found[k] = slot;
-                cvf_task(time_us_32());
-            }
-        } else if (e.size <= 0x2000) {
-            if (!read_file(&e, PS_LOOSE)) continue;
-            const int k = jr_rom_find((uint32_t)e.size, jr_crc32(PS_LOOSE, (uint32_t)e.size, 0));
+// one file, named name: a zip's ROMs, or a loose file's
+static void take_file(const fs_file_t *e, const char *name) {
+    if (e->is_dir || name[0] == '.') return;
+    if (ends_with(name, ".zip")) {
+        if (e->size > 0x400000 || !read_file(e, PS_ZIP)) return;
+        swzip_entry_t z;
+        for (int i = 0; swzip_entry(PS_ZIP, (uint32_t)e->size, i, &z); i++) {
+            const int k = jr_rom_find(z.usize, z.crc);
             if (k < 0 || found[k]) continue;
-            memcpy(PS_FILES + k * 0x10000, PS_LOOSE, (size_t)e.size);
-            found[k] = PS_FILES + k * 0x10000;
+            uint8_t *slot = PS_FILES + k * 0x10000;
+            if (swzip_read(&z, slot) && jr_crc32(slot, z.usize, 0) == z.crc) found[k] = slot;
+            cvf_task(time_us_32());
         }
-        cvf_task(time_us_32());
+    } else if (e->size <= 0x2000) {
+        if (!read_file(e, PS_LOOSE)) return;
+        const int k = jr_rom_find((uint32_t)e->size, jr_crc32(PS_LOOSE, (uint32_t)e->size, 0));
+        if (k < 0 || found[k]) return;
+        memcpy(PS_FILES + k * 0x10000, PS_LOOSE, (size_t)e->size);
+        found[k] = PS_FILES + k * 0x10000;
     }
+    cvf_task(time_us_32());
+}
+
+static bool all_found(void) {
     for (int k = 0; k < JR_NROMS; k++)
-        if (!found[k]) return MISSING;
-    return NULL;
+        if (!found[k]) return false;
+    return true;
+}
+
+// every file in the folder home but the one whose first cluster is skip (0: none)
+static void take_folder(const char *home, uint32_t skip) {
+    fs_file_t e;
+    if (all_found() || fs_dir_open_path(&fs, &dir, home) != FS_OK) return;
+    while (!all_found() && fs_dir_next(&fs, &dir, &e) == 1)
+        if (!skip || e.first_clus != skip) take_file(&e, dir.lname);
+}
+
+// path's file f, then the rest of its folder
+static void take_here(const char *path, const fs_file_t *f) {
+    static char folder[FS_LNAME];
+    const char *slash = strrchr(path, '/');
+    take_file(f, slash ? slash + 1 : path);
+    if (!slash) return;
+    const size_t len = (size_t)(slash - path);
+    if (len >= sizeof folder) return;
+    memcpy(folder, path, len);
+    folder[len] = 0;
+    take_folder(len ? folder : "/", f->first_clus);
+}
+
+// The set: the file the menu found for NEEDS (firmware 1.11), then the
+// rest of its folder (loose files, or a set split in two zips). From an
+// older menu: CVPLUGIN_NEED0 (/ARCADE/dkongjr.zip) and its folder, then
+// HOME, where it was before. *menu: the file was the menu's, so a set
+// without the game's ROMs is the wrong one. What went wrong, or NULL with
+// every ROM found.
+#define MISSING "SOME OF THE SET IS MISSING:"
+static const char *load_roms(bool *menu) {
+    fs_file_t f;
+    const char *path = cvsd_need(0, &f);
+    *menu = path != NULL;
+    if (path) take_here(path, &f);
+    else {
+        if (fs_find(&fs, CVPLUGIN_NEED0, &f) == FS_OK && !f.is_dir) take_here(CVPLUGIN_NEED0, &f);
+        take_folder(HOME, 0);
+    }
+    return all_found() ? NULL : MISSING;
 }
 
 // ---- the controls ---------------------------------------------------------------------------
@@ -262,17 +302,24 @@ int main(void) {
     const char *err = start_card();
 
     say(2, "DONKEY KONG JR.");
-    say(4, "LOADING " HOME);
+    say(4, "LOADING THE SET");
     show_text(8, false);
 
-    if (!err) err = !cvpsram_init() ? "THE PSRAM DIDN'T ANSWER" : load_roms();
+    bool menu = false;
+    if (!err) err = !cvpsram_init() ? "THE PSRAM DIDN'T ANSWER" : load_roms(&menu);
     if (err) {
         say(4, err);
         if (!strcmp(err, MISSING))
             for (int k = 0, row = 6; k < JR_NROMS && row < 20; k++)
                 if (!found[k]) say(row++, jr_rom_list[k].name);
-        say(20, "PUT DKONGJR.ZIP, MAME'S SET,");
-        say(21, "OR ITS FILES IN " HOME);
+        if (menu) {             // the set the menu gave: it asks for another next time
+            cvsd_need_bad(0);
+            say(20, "THAT ISN'T DK JR.'S SET");
+            say(21, "PICK IT AGAIN NEXT TIME");
+        } else {
+            say(20, "PUT MAME'S DKONGJR.ZIP");
+            say(21, "IN /ARCADE ON THE CARD");
+        }
         say(23, "RESET: BACK TO THE MENU");
         cvf_note("DKJR: the set isn't all there");
         show_text(0, true);

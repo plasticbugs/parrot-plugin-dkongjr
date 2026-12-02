@@ -9,7 +9,9 @@
 #   plugin_read(DIR FEATURES_VAR ID_VAR NAME_VAR)
 #       FEATURES_VAR  the USB features cvcart_features() turns on, as a list
 #                     of CVUSB_<FEATURE>=1 (PADS KEYBOARD MOUSE MIDI_IN
-#                     MIDI_OUT; PSRAM and CARD need no switch)
+#                     MIDI_OUT; PSRAM and CARD need no switch), and
+#                     CVPLUGIN_NEED0="/PATH" ... for cvcart_plugin()'s NEEDS,
+#                     as cvplugin.cmake defines them
 #       ID_VAR        cvcart_plugin()'s ID, or ""
 #       NAME_VAR      its NAME, or "" (a ${VAR}: the file's last set(VAR ...))
 #
@@ -69,6 +71,15 @@ function(plugin_read dir features_var id_var name_var)
       set(name "${CMAKE_MATCH_1}")
     elseif(args MATCHES "NAME[ \t\r\n]+(\\$\\{[A-Za-z0-9_]+\\})")
       set(name "${CMAKE_MATCH_1}")
+    endif()
+    # NEEDS /PATH ...: CVPLUGIN_NEED0 ..., as cvplugin.cmake has them
+    if(args MATCHES "NEEDS(([ \t\r\n]+/[^ \t\r\n)]*)+)")
+      string(REGEX MATCHALL "/[^ \t\r\n)]*" needs "${CMAKE_MATCH_1}")
+      set(k 0)
+      foreach(n IN LISTS needs)
+        list(APPEND features "CVPLUGIN_NEED${k}=\"${n}\"")
+        math(EXPR k "${k} + 1")
+      endforeach()
     endif()
     # given as ${VAR}: the last set(VAR value) in the file
     foreach(v id name)

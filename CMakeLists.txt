@@ -44,6 +44,6 @@ set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(donkey_kong_jr ID parrotcart.dkongjr NAME "Donkey Kong Jr." VERSION 0.1.6 BY "Parrot Cart"
+cvcart_plugin(donkey_kong_jr ID parrotcart.dkongjr NAME "Donkey Kong Jr." VERSION 0.1.7 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE DKONGJR.CVP
-              HOME /DKONGJR)
+              NEEDS /ARCADE/dkongjr.zip)

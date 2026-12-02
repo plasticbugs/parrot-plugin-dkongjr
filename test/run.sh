@@ -47,7 +47,7 @@ fi
 # after it returns: they are cleared, so one run's script isn't the next's.)
 run() {
     run_one "$@"
-    unset PC_SCRIPT PC_END PC_CARD PC_OPEN PC_ID PC_NO_PSRAM PC_NO_LAUNCH
+    unset PC_SCRIPT PC_END PC_CARD PC_OPEN PC_ID PC_NO_PSRAM PC_NO_LAUNCH PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3
 }
 run_one() {
     name=$1; dir=$2; shift 2
@@ -57,12 +57,12 @@ run_one() {
     [ -d "$dir" ] || { echo "  (not here: $dir)"; return 0; }
     if ! "$kit/test/host/build.sh" "$dir" "$o/run" 2>"$o/build.log"; then
         echo "  the Mac build FAILED:"; sed 's/^/    /' "$o/build.log" | head -20; status=1
-        unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END; return 0
+        unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3; return 0
     fi
     if grep -v '^ld: warning' "$o/build.log" | grep -q 'warning:'; then echo "  FAIL: warnings:"; grep 'warning:' "$o/build.log" | sed 's/^/    /' | head; status=1; fi
     PC_OUT=$o "$o/run" || status=1
     # (sh keeps a function's VAR=value prefixes set after it: not into the next run)
-    unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END
+    unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3
     for want in "$@"; do
         grep -Eq -- "$want" "$o/log.txt" || { echo "  FAIL: nothing in $o/log.txt matches: $want"; status=1; }
     done
@@ -96,6 +96,13 @@ card() {
     i=1; : > "$tree/NOTES/Long story.txt"
     while [ $i -le 60 ]; do echo "Line $i of a story long enough to scroll, and to wrap around the screen's 30 columns." >> "$tree/NOTES/Long story.txt"; i=$((i + 1)); done
     hdiutil create -quiet -srcfolder "$tree" -fs "$fsname" -layout "$layout" -size 64m -format UDTO -o "$out/card-$cname"
+}
+
+# a card image from a folder TREE as it is: FAT32 in an MBR, 64 MB, as the
+# kit's tools/mkcard.sh makes one (tree_card TREE IMAGE.cdr)
+tree_card() {
+    rm -f "$2"
+    hdiutil create -quiet -srcfolder "$1" -volname PARROTCART -fs "MS-DOS FAT32" -layout MBRSPUD -size 64m -format UDTO -o "${2%.cdr}"
 }
 
 # hdiutil detach, again with -force if the disk is busy (Spotlight, or
@@ -141,6 +148,41 @@ if wanted donkey-kong-jr; then
     else
         echo "  (no hdiutil: the card images are left out)"
     fi
+fi
+# The set the menu found (firmware 1.11, PC_NEED0) when it isn't Donkey
+# Kong Jr.'s: the screen says which files are missing, and the menu is
+# told it was the wrong one (cvsd_need_bad), so it asks for another next time
+if wanted donkey-kong-jr-wrong && command -v hdiutil >/dev/null 2>&1; then
+    rm -rf "$out/tree-wrong"; mkdir -p "$out/tree-wrong/MAME"
+    python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr("readme.txt", "not a ROM")' "$out/tree-wrong/MAME/dkongjr.zip"
+    tree_card "$out/tree-wrong" "$out/card-wrong.cdr"
+    PC_CARD=$out/card-wrong.cdr PC_NEED0=/MAME/dkongjr.zip PC_END=3000 \
+        run donkey-kong-jr-wrong "$kit/src" 'note "DKJR: the set isn.t all there"' 'cvsd_need_bad\(0\): /MAME/dkongjr.zip'
+fi
+# With DKONGJR_ZIP=dkongjr.zip (the user's own set): the set where the menu
+# found it, in a folder of the user's own. The game's lists are a little
+# longer than this model's frame (they run back to back), which it fails,
+# so only the loading is checked here: the game's own note after its
+# first second (test/jr/check.sh tries the game against MAME).
+if wanted donkey-kong-jr-need; then
+  if [ -z "${DKONGJR_ZIP:-}" ]; then echo "donkey-kong-jr-need: no DKONGJR_ZIP, left out"; else
+    rm -rf "$out/tree-need"; mkdir -p "$out/tree-need/MAME/roms"
+    cp "$DKONGJR_ZIP" "$out/tree-need/MAME/roms/dkongjr.zip"
+    tree_card "$out/tree-need" "$out/card-need.cdr"
+    o=$out/donkey-kong-jr-need
+    rm -rf "$o"; mkdir -p "$o"
+    echo donkey-kong-jr-need
+    if ! "$kit/test/host/build.sh" "$kit/src" "$o/run" 2>"$o/build.log"; then
+        echo "  the Mac build FAILED:"; sed 's/^/    /' "$o/build.log" | head -20; status=1
+    else
+        PC_OUT=$o PC_CARD=$out/card-need.cdr PC_NEED0=/MAME/roms/dkongjr.zip PC_END=2000 "$o/run" >"$o/run.log" 2>&1 || true
+        if grep -Eq 'note "DKJR [0-9]+/s' "$o/log.txt" && ! grep -q 'cvsd_need_bad' "$o/log.txt"; then
+            echo "  the set from /MAME/roms/dkongjr.zip: the game runs, $(grep -Eo 'note "DKJR [^"]*"' "$o/log.txt" | tail -1)"
+        else
+            echo "  FAIL: the game didn't start (nothing in $o/log.txt matches: note \"DKJR [0-9]+/s)"; status=1
+        fi
+    fi
+  fi
 fi
 if wanted donkey-kong-jr-usb; then
     PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb" \
