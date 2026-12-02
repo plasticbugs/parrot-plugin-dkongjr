@@ -17,8 +17,10 @@ set(BUILD_EPOCH 1795478400)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
+# (src/jrdips.c: the settings page's lib/dips/dips.c and dipscard.c, built
+# with DIPS_NO_CREATE: the menu makes dkongjr.dip from firmware 1.14)
 add_executable(donkey_kong_jr src/main.c src/jr.c src/jrroms.c src/jrsnd.c src/jrcv.c src/jrdraw.c src/jrplay.c
-               src/jrzip.c)
+               src/jrzip.c src/jrdips.c)
 parrotcart_frames(donkey_kong_jr)           # a whole picture every TV frame: the frame kernel
 # the board, its sound and the picture run every list: -O2 (test/jr/armcount.py counts them)
 set_source_files_properties(src/jr.c src/jrsnd.c src/jrcv.c src/jrdraw.c src/jrplay.c
@@ -44,6 +46,6 @@ set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(donkey_kong_jr ID parrotcart.dkongjr NAME "Donkey Kong Jr." VERSION 0.1.7 BY "Parrot Cart"
+cvcart_plugin(donkey_kong_jr ID parrotcart.dkongjr NAME "Donkey Kong Jr." VERSION 0.1.8 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE DKONGJR.CVP
-              NEEDS /ARCADE/dkongjr.zip)
+              NEEDS /ARCADE/dkongjr.zip USES dips)

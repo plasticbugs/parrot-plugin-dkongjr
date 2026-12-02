@@ -12,6 +12,15 @@
 // the console's lists from them: 16.77 ms of the game, 100 samples of its
 // sound and as much of its picture as fits. The lists run back to back, so
 // the console's time is the game's.
+//
+// Keypad 3 (or a USB pad's Home) opens the settings page: the board's DIP
+// switches by MAME's names (lib/dips, src/dkongjr_dips.h), kept in
+// dkongjr.dip next to the set. The page is drawn on the picture's own canvas
+// (src/jrcv.c) and goes out in the game's lists, with silence. The game
+// reads its switches only just after it starts, so a change starts it
+// again. The plugin is short of RAM for making files (src/jrdips.c): the
+// menu makes dkongjr.dip from firmware 1.14, and under an older menu the
+// page says a change isn't saved.
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +37,8 @@
 #include "handoff.h"
 #include "swzip.h"
 
+#include "dips/dipscard.h"
+#include "dkongjr_dips.h"
 #include "jr.h"
 #include "jrcv.h"
 #include "jrplay.h"
@@ -243,11 +254,12 @@ static const char *load_roms(bool *menu) {
 // The keys every arcade plugin has (references/porting.md): the stick (four
 // ways, as the arcade's: on a diagonal the way that came on last wins),
 // either fire to jump, keypad * or # (pad -) a coin, keypad 1 (pad +) one
-// player, 2 two.
+// player, 2 two. *page gets the settings page's keys (lib/dips): keypad 3
+// or a pad's Home opens and closes it, 0 is the factory's settings.
 static uint8_t ways_held, way;
 static int coin_left, coin_wait;
 
-static void controls(void) {
+static void controls(unsigned *page) {
     uint8_t joy, fire, lines;
     cvf_input(&joy, &fire, &lines);                 // low = pressed
     const int key = cvin_decode_key(lines);
@@ -275,7 +287,66 @@ static void controls(void) {
     if (coin_left) coin_left--;
     jrp_controls((uint8_t)(way | (jump ? JR_IN_JUMP : 0)),
                  (uint8_t)((start1 ? JR_IN_START1 : 0) | (start2 ? JR_IN_START2 : 0) | (coin_switch ? JR_IN_COIN : 0)));
+    *page = dips_keys(held & JR_IN_UP, held & JR_IN_DOWN, held & JR_IN_LEFT, held & JR_IN_RIGHT, jump, key, -1,
+                      buttons & GP_HOME);
 }
+
+// ---- the settings page (lib/dips's dips_frame()) -----------------------------------------
+// The game stops while it's up. The page goes on jrcv's canvas in the cart's
+// font, and out in lists like the game's (the same length, so they still
+// run back to back) with silent samples: the board's own silence, the
+// middle of the DAC.
+static dips_t dips;                     // the settings page and the board's switches
+static const char *dips_where;          // the set's folder
+static char dips_dir[FS_LNAME];
+static bool page_closed;                // the page has just closed: the late count starts again
+
+static void page_text(void *ctx, int col, int row, const char *s, uint8_t colour) {
+    (void)ctx;
+    for (; *s && col < 32; s++, col++) {
+        int c = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+        if (c < 32 || c >= 96) c = '?';
+        for (int r = 0; r < 8; r++) {
+            uint8_t px[8];
+            for (int i = 0; i < 8; i++) px[i] = font8[c - 32][r] >> (7 - i) & 1 ? colour : 1;
+            jrcv_run(row * 8 + r, col, px);
+        }
+    }
+}
+
+static void page_open(void *ctx) {
+    (void)ctx;
+    jrcv_black();
+}
+
+static void page_list(void *ctx) {
+    (void)ctx;
+    static uint16_t quiet[JRCV_SAMPLES];
+    if (!quiet[0])
+        for (int k = 0; k < JRCV_SAMPLES; k++) quiet[k] = 256;
+    if (dips.dirty) {
+        dips_draw(&dips, page_text, NULL);
+        jrcv_send();
+    }
+    list_len = jrcv_list(list, quiet);
+}
+
+// the page closed: nothing changed, and the game's picture comes back; or
+// the switch changed and the board starts again (its high scores are in its
+// RAM: they go, as when the cart starts it)
+static void page_back(void *ctx, bool changed) {
+    (void)ctx;
+    if (changed) {
+        if (!dips.saved) cvf_note("DKJR: settings not saved");
+        jrp_init(&roms);
+        jr.dsw0 = dips_port(&dips, 0, jr.dsw0);
+    } else {
+        jrcv_redraw();
+    }
+    page_closed = true;
+}
+
+static const dips_calls_t page_calls = {page_open, page_list, page_back};
 
 // ---- the note --------------------------------------------------------------------------------
 // After RESET, the menu's bottom line: pictures a second, lists the console
@@ -324,8 +395,15 @@ int main(void) {
         cvf_note("DKJR: the set isn't all there");
         show_text(0, true);
     }
+    // the switches: MAME's, or the card's (dkongjr.dip next to the set), set
+    // after every jrp_init(), whose jr_reset() puts MAME's back
+    fs_set_writer(&fs, cvsd_write);
+    dips_init(&dips, &dkongjr_dips);
+    dips_where = dips_folder(&fs, HOME, dips_dir);
+    dips_load(&dips, &fs, dips_where, sector);
     jr_roms_build(&roms, found);
     jrp_init(&roms);
+    jr.dsw0 = dips_port(&dips, 0, jr.dsw0);
 
     bool pending = false;
     uint32_t made = 0, published = 0, repeats0 = 0, pics0 = 0, sec_start = time_us_32();
@@ -345,12 +423,22 @@ int main(void) {
         const uint32_t repeats = (cvf_frames() - frames0) - (published - (cvf_waiting() ? 1 : 0));
         if (made == 30) repeats0 = repeats;
         if (made > 30 && repeats - repeats0 > late) late = repeats - repeats0;
-        // the next, one ahead: it waits for the console to take the last
-        controls();
-        const uint32_t t0 = time_us_32();
-        list_len = jrp_list(list);
-        const uint32_t took = time_us_32() - t0;
-        if (made > 30 && took > slowest_us) slowest_us = took;
+        // the next, one ahead: it waits for the console to take the last.
+        // The game's, or the settings page's; and the game's straight away
+        // when the page has just closed
+        unsigned keys;
+        controls(&keys);
+        if (dips_frame(&dips, keys, &fs, dips_where, sector, &page_calls, NULL) || page_closed) {
+            if (page_closed) {          // the late count from 30 lists on again
+                page_closed = false;
+                made = 0;
+                pics0 = jrp_stats.pictures;
+            }
+            const uint32_t t0 = time_us_32();
+            list_len = jrp_list(list);
+            const uint32_t took = time_us_32() - t0;
+            if (made > 30 && took > slowest_us) slowest_us = took;
+        }
         pending = true;
         made++;
         if (t - sec_start >= 1000000) {

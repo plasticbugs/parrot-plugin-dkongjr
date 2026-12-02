@@ -5,7 +5,7 @@
 // the cart would send them, for tools/mame-replay.sh, and what the console
 // would show.
 //
-//   jrlists ROMS.zip OUT LISTS [--script S] [--snaps L,L,...] [--gain G]
+//   jrlists ROMS.zip OUT LISTS [--script S] [--snaps L,L,...] [--gain G] [--dsw XX]
 //     OUT/lists.bin      the lists, as test/host/host.c records them ('F')
 //     OUT/cv-L.png       the console's picture after list L (the model of its video RAM)
 //     OUT/stats.txt      a line a list: its bytes, T, pictures so far
@@ -14,6 +14,8 @@
 //   --roms-out FILE: the built ROMs (jr_roms_t), for test/jr/armcount.py
 //   --parts M,E: the music's and the effects' parts in the mix (1,1; 1,0 is the music alone)
 //   --samples-out FILE: each sample before the knee (float32, 1.0 = full scale), for test/jr/knee.py
+//   --dsw XX: the DIP switches (DSW0 in hex, as the board reads them; MAME's default 80), as
+//     the plugin sets them after jrp_init()
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,12 +133,13 @@ static FILE *samples_f;
 static void sample_hook(float x) { fwrite(&x, sizeof x, 1, samples_f); }
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "usage: jrlists ROMS.zip OUT LISTS [--script S] [--snaps L,L] [--gain G]\n"); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: jrlists ROMS.zip OUT LISTS [--script S] [--snaps L,L] [--gain G] [--dsw XX]\n"); return 2; }
     uint32_t zn;
     uint8_t *zip = slurp(argv[1], &zn);
     const char *out = argv[2];
     const int nlists = atoi(argv[3]);
     const char *script = "", *roms_out = NULL, *samples_out = NULL;
+    int dsw = -1;
     static int snaps[512];
     int nsnaps = 0;
     for (int i = 4; i + 1 < argc; i += 2) {
@@ -147,6 +150,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--roms-out")) roms_out = argv[i + 1];
         else if (!strcmp(argv[i], "--parts")) sscanf(argv[i + 1], "%f,%f", &jr_snd_part[0], &jr_snd_part[1]);
         else if (!strcmp(argv[i], "--samples-out")) samples_out = argv[i + 1];
+        else if (!strcmp(argv[i], "--dsw")) dsw = (int)strtol(argv[i + 1], NULL, 16);
     }
     if (samples_out) {
         samples_f = fopen(samples_out, "wb");
@@ -170,6 +174,7 @@ int main(int argc, char **argv) {
         fclose(rf);
     }
     jrp_init(&roms);
+    if (dsw >= 0) jr.dsw0 = (uint8_t)dsw;
     char path[512];
     snprintf(path, sizeof path, "%s/lists.bin", out);
     FILE *lf = fopen(path, "wb");

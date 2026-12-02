@@ -31,7 +31,7 @@ static const piece_t hud[] = {
     {160, 40, 34, 216, 16},     // BONUS (not the level box's edge after it)
     {200, 32, 8, 232, 32},      // the level
     {200, 40, 8, 232, 40},      // L
-    {152, 16, 40, 216, 56},     // the lives
+    {176, 16, 40, 216, 56},     // the lives: from 176, up to five (six lives on the settings page)
 };
 // the HUD's places in the play area, cleared before the sprites go on
 static const struct { uint8_t x, y, w, h; } holes[] = {
@@ -326,6 +326,42 @@ uint32_t jrcv_left(void) {
 }
 
 const uint8_t *jrcv_vram(void) { return vram; }
+
+// ---- the settings page, on the same canvas ----------------------------------------------
+void jrcv_black(void) {
+    static const uint8_t black[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+    for (int y = 0; y < 192; y++)
+        for (int cx = 0; cx < 32; cx++) set_run(y, cx, black);
+}
+
+void jrcv_run(int y, int cx, const uint8_t px[8]) {
+    if (y >= 0 && y < 192 && cx >= 0 && cx < 32) set_run(y, cx, px);
+}
+
+// every group that differs, queued as jrcv_picture() queues them (the
+// names, then the patterns and colours), whatever was queued before
+void jrcv_send(void) {
+    if (first) {                // (as jrcv_picture(): nothing is known on the console yet)
+        for (int a = 0; a < 0x1B01; a++) vram[a] = (uint8_t)~tgt[a];
+        for (int a = 0x2000; a < 0x3800; a++) vram[a] = (uint8_t)~tgt[a];
+        first = false;
+    }
+    ndirty = dcur = 0;
+    for (int a = 0x1800; a < 0x1B08; a += 8)
+        if (memcmp(&vram[a], &tgt[a], a == 0x1B00 ? 1 : 8)) dirty[ndirty++] = (uint16_t)a;
+    for (int g = 0; g < 768; g++) {
+        const int a = g * 8;
+        if (!same8(&vram[a], &tgt[a])) dirty[ndirty++] = (uint16_t)a;
+        if (!same8(&vram[0x2000 + a], &tgt[0x2000 + a])) dirty[ndirty++] = (uint16_t)(0x2000 + a);
+    }
+    memset(pat_changed, 0, sizeof pat_changed);
+    memset(col_changed, 0, sizeof col_changed);
+}
+
+void jrcv_redraw(void) {
+    jrcv_black();
+    memset(jrd_dirty, 1, sizeof jrd_dirty);
+}
 
 
 // the filler goes round the names, the patterns and the colours

@@ -46,6 +46,19 @@ uint32_t jrcv_left(void);
 // Returns its length.
 size_t jrcv_list(uint8_t *out, const uint16_t level[JRCV_SAMPLES]);
 
+// The settings page (lib/dips) goes on the same canvas and through the same
+// lists, so the model of the console's video RAM stays right throughout.
+// jrcv_black(): the whole screen black. jrcv_run(): 8 pixels of line y,
+// column cx (console colours, 1 black). jrcv_send(): what changed queued for
+// jrcv_list(), whose lists then carry the page (with silent samples) while
+// the game is stopped. jrcv_redraw(): the game's whole picture again, from
+// its next picture on (the screen black, every block of the play area
+// scaled again, the HUD drawn again).
+void jrcv_black(void);
+void jrcv_run(int y, int cx, const uint8_t px[8]);
+void jrcv_send(void);
+void jrcv_redraw(void);
+
 // the model of the console's video RAM (16K), for previews and tests
 const uint8_t *jrcv_vram(void);
 

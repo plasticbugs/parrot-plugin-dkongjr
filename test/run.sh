@@ -184,6 +184,117 @@ if wanted donkey-kong-jr-need; then
     fi
   fi
 fi
+# With DKONGJR_ZIP: the settings page (keypad 3, lib/dips). The plugin is
+# built with DIPS_NO_CREATE (src/jrdips.c): it writes only into a
+# dkongjr.dip that's there, as firmware 1.14's menu makes it, 16 zero
+# bytes. (a) That file, read as MAME's defaults: lives set from 3 to 5 on
+# the page, closed with 3; the file has them, fsck is clean, the board
+# started again, and a game shows 4 lives waiting (the icons at the top
+# right). (b) The same card again with the page left shut: 5 lives from the
+# start. (c) A card with no file, the page never opened: none made, and 3
+# lives. (e) A card with no file, lives set to 5: the page says the change
+# isn't saved, the game starts again with them, and no file is made. The
+# game's lists are a little longer than this model's frame (they run back
+# to back), which it fails: those failures are allowed, no others. The run
+# that changes the file is played to the real kernel in MAME too.
+jr_dips() {     # NAME CARD END SCRIPT: the run, then its own checks
+    o=$out/$1
+    rm -rf "$o"; mkdir -p "$o"
+    echo "$1"
+    PC_OUT=$o PC_CARD=$2 PC_NEED0=/ARCADE/dkongjr.zip PC_END=$3 PC_SCRIPT=$4 "$out/dkongjr-dips-run" >"$o/run.log" 2>&1 || true
+    if ! grep -Eq 'note "DKJR [0-9]+/s' "$o/log.txt"; then echo "  FAIL: the game didn't run (no note \"DKJR N/s\")"; status=1; fi
+    if grep FAIL "$o/log.txt" | grep -qv 'a list takes'; then
+        echo "  FAIL: $(grep FAIL "$o/log.txt" | grep -v 'a list takes' | head -1)"; status=1
+    fi
+}
+# the lit pixels in a box of a 256x192 screenshot (PNG X Y W H), or with a
+# sixth argument the 8-pixel columns with any (a lives icon each)
+lit() {
+    python3 -I -c 'import struct, sys, zlib
+d = open(sys.argv[1], "rb").read()
+pos, idat = 8, b""
+while pos < len(d):
+    n, t = struct.unpack(">I4s", d[pos:pos + 8])
+    if t == b"IHDR": w = struct.unpack(">I", d[pos + 8:pos + 12])[0]
+    if t == b"IDAT": idat += d[pos + 8:pos + 8 + n]
+    pos += 12 + n
+raw = zlib.decompress(idat)                 # (host.c writes every line unfiltered)
+x0, y0, ww, hh = map(int, sys.argv[2:6])
+px = [(x, y) for y in range(y0, y0 + hh) for x in range(x0, x0 + ww) if raw[y * (w + 1) + 1 + x] > 1]
+print(len({x // 8 for x, y in px}) if len(sys.argv) > 6 else len(px))' "$@"
+}
+lives() {       # NAME PNG WANT: the icons of the lives waiting, at the top right
+    n=$(lit "$2" 216 56 40 8 cells) || n="?"
+    if [ "$n" = "$3" ]; then echo "  $1: a game shows $n lives waiting"; else echo "  FAIL: $1: $n lives waiting, not $3"; status=1; fi
+}
+dip_bytes() {   # IMAGE: dkongjr.dip's bytes, or "none"
+    mnt=$out/mnt-dkongjr; mkdir -p "$mnt"
+    hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$1"
+    if [ -e "$mnt/ARCADE/dkongjr.dip" ]; then od -An -tx1 "$mnt/ARCADE/dkongjr.dip" | tr -d ' \n'; else echo none; fi
+    detach "$mnt"
+}
+fsck_card() {   # IMAGE
+    dev=$(hdiutil attach -nomount -readonly "$1" | awk '$1 ~ /s[0-9]+$/ {d = $1} END {print d}')
+    if fsck_msdos -n "$dev" >"$1.fsck.log" 2>&1; then echo "  macOS: fsck clean"; else echo "  FAIL: fsck_msdos ($1.fsck.log)"; status=1; fi
+    detach "${dev%s*}"
+}
+if wanted donkey-kong-jr-dips && command -v hdiutil >/dev/null 2>&1; then
+  if [ -z "${DKONGJR_ZIP:-}" ]; then echo "donkey-kong-jr-dips: no DKONGJR_ZIP, left out"; else
+    if ! "$kit/test/host/build.sh" "$kit/src" "$out/dkongjr-dips-run" 2>"$out/dkongjr-dips-build.log"; then
+        echo "donkey-kong-jr-dips"; echo "  the Mac build FAILED:"; sed 's/^/    /' "$out/dkongjr-dips-build.log" | head -20; status=1
+    else
+        # (one line each: this model's script takes words apart by spaces only)
+        open_page="2500:key=3 2600:key= 2900:snap=page 3000:joy=right 3100:joy= 3200:joy=right 3300:joy= 3500:snap=changed"
+        open_page="$open_page 3600:key=3 3700:key= 5500:key=* 5650:key= 6500:key=1 6650:key= 21500:snap=lives"
+        no_page="3500:key=* 3650:key= 4500:key=1 4650:key= 19500:snap=lives"
+        rm -rf "$out/tree-dips"; mkdir -p "$out/tree-dips/ARCADE" "$out/tree-dips/PLUGINS"
+        cp "$DKONGJR_ZIP" "$out/tree-dips/ARCADE/dkongjr.zip"
+        tree_card "$out/tree-dips" "$out/card-nodips.cdr"
+        cp "$out/card-nodips.cdr" "$out/card-notsaved.cdr"
+        head -c 16 /dev/zero > "$out/tree-dips/ARCADE/dkongjr.dip"
+        tree_card "$out/tree-dips" "$out/card-dips.cdr"
+        # (a)
+        jr_dips donkey-kong-jr-dips "$out/card-dips.cdr" 22000 "$open_page"
+        o=$out/donkey-kong-jr-dips
+        if grep -q 'settings not saved' "$o/log.txt"; then echo "  FAIL: the page's change wasn't saved"; status=1; fi
+        dip=$(dip_bytes "$out/card-dips.cdr")
+        case $dip in 444950530101820000000000000000*) echo "  macOS: /ARCADE/dkongjr.dip, the menu's, now has lives 5: $dip" ;;
+        *) echo "  FAIL: /ARCADE/dkongjr.dip is $dip"; status=1 ;; esac
+        fsck_card "$out/card-dips.cdr"
+        if [ "$(lit "$o/changed.png" 0 152 256 8)" != 0 ]; then echo "  FAIL: the page says the change isn't saved"; status=1; fi
+        lives donkey-kong-jr-dips "$o/lives.png" 4
+        if [ $have_mame = 1 ]; then
+            if "$kit/tools/mame-replay.sh" "$o/lists.bin" "$o" 120 >"$o/mame.log" 2>&1 &&
+               python3 -I "$kit/tools/png256.py" same "$o/screen.png" "$o/mame-256x192.png" >>"$o/mame.log" 2>&1; then
+                echo "  MAME: the real kernel shows the same picture ($(grep -o '[0-9]* of [0-9]* lists run' "$o/mame.log"))"
+            else
+                echo "  FAIL in MAME:"; tail -3 "$o/mame.log" | sed 's/^/    /'; status=1
+            fi
+        fi
+        # (b)
+        jr_dips donkey-kong-jr-dips-kept "$out/card-dips.cdr" 20000 "$no_page"
+        lives donkey-kong-jr-dips-kept "$out/donkey-kong-jr-dips-kept/lives.png" 4
+        # (c)
+        jr_dips donkey-kong-jr-dips-none "$out/card-nodips.cdr" 20000 "$no_page"
+        lives donkey-kong-jr-dips-none "$out/donkey-kong-jr-dips-none/lives.png" 2
+        dip=$(dip_bytes "$out/card-nodips.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: no dkongjr.dip where the page was never opened"
+        else echo "  FAIL: a card whose page was never opened has dkongjr.dip: $dip"; status=1; fi
+        # (e)
+        jr_dips donkey-kong-jr-dips-notsaved "$out/card-notsaved.cdr" 22000 "$open_page"
+        o=$out/donkey-kong-jr-dips-notsaved
+        if grep -q 'note "DKJR: settings not saved"' "$o/log.txt"; then echo "  the note: DKJR: settings not saved"
+        else echo "  FAIL: no note that the change wasn't saved"; status=1; fi
+        if [ "$(lit "$o/changed.png" 0 152 256 8)" -gt 0 ]; then echo "  the page: NOT SAVED: NEEDS FIRMWARE 1.14 (row 19 lit)"
+        else echo "  FAIL: the page doesn't say the change isn't saved"; status=1; fi
+        lives donkey-kong-jr-dips-notsaved "$o/lives.png" 4
+        dip=$(dip_bytes "$out/card-notsaved.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: no dkongjr.dip made (DIPS_NO_CREATE)"
+        else echo "  FAIL: dkongjr.dip was made: $dip"; status=1; fi
+        fsck_card "$out/card-notsaved.cdr"
+    fi
+  fi
+fi
 if wanted donkey-kong-jr-usb; then
     PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb" \
         run donkey-kong-jr-usb "$kit/src" 'usb: the port is a host' 'back to the menu'

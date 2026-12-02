@@ -12,6 +12,9 @@
 //     --wav FILE                         the sound, three steps a line (48 kHz), 16-bit mono
 //     --parts M,E                        the music's and the effects' parts in the mix (1,1)
 //     --holds FILE                       the sprite copy's holds as MAME had them (mame.sh's holds.txt)
+//     --dsw XX                           the DIP switches (DSW0 in hex, as the board reads them;
+//                                        MAME's default 80): check.sh's JR_DSW, MAME given the
+//                                        same through a cfg file
 //   OUT/dump.bin: at each vertical blank (line 240, before the NMI), the Z80's
 //   $6000-$77FF, then the 8035's 64 bytes of RAM and its A, PSW, PC (2), P1, P2.
 //
@@ -136,14 +139,16 @@ static uint8_t *slurp(const char *path, uint32_t *n) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "usage: jrhost ROMS.zip OUT FRAMES [--script S] [--snaps F,F] [--pal FILE] [--trace A-B]\n"); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: jrhost ROMS.zip OUT FRAMES [--script S] [--snaps F,F] [--pal FILE] [--trace A-B] [--dsw XX]\n"); return 2; }
     uint32_t zn;
     uint8_t *zip = slurp(argv[1], &zn);
     out = argv[2];
     const int frames = atoi(argv[3]);
     const char *script = "", *palfile = NULL, *wavfile = NULL;
+    int dsw = -1;
     for (int i = 4; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--script")) script = argv[i + 1];
+        else if (!strcmp(argv[i], "--dsw")) dsw = (int)strtol(argv[i + 1], NULL, 16);
         else if (!strcmp(argv[i], "--snaps")) {
             for (char *p = argv[i + 1]; *p && nsnaps < 256;) { snaps[nsnaps++] = (int)strtol(p, &p, 10); if (*p == ',') p++; }
         } else if (!strcmp(argv[i], "--pal")) palfile = argv[i + 1];
@@ -189,6 +194,7 @@ int main(int argc, char **argv) {
         while (*p && *p != ' ') p++;
     }
     jr_reset(&roms);
+    if (dsw >= 0) jr.dsw0 = (uint8_t)dsw;
     jr_palette(pal);
     if (palfile) {
         FILE *f = fopen(palfile, "r");

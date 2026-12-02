@@ -1,3 +1,8 @@
+0.1.8-dips (a test build, not a release):
+
+- Keypad 3, or a USB pad's Home button, opens the game's settings: lives, bonus life and the price of a game, as the arcade's DIP switches. They're kept in `dkongjr.dip` next to the set, which cart firmware 1.14 or later makes. A change starts the game again.
+- All the lives waiting show at the top right now. Before, only two did.
+
 Changes since 0.1.4:
 
 - Your MAME set can go anywhere on the card now. With cart firmware 1.11 or later, the cart looks for `/ARCADE/dkongjr.zip`, and if it isn't there it asks you to pick the set once and remembers where it is. With older firmware it looks only in `/ARCADE` and `/DKONGJR`.
