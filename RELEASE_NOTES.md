@@ -2,6 +2,7 @@
 
 - Keypad 3, or a USB pad's Home button, opens the game's settings: lives, bonus life and the price of a game, as the arcade's DIP switches. They're kept in `dkongjr.dip` next to the set, which cart firmware 1.14 or later makes. A change starts the game again.
 - All the lives waiting show at the top right now. Before, only two did.
+- lib/dips from the kit's 8e28ceb.
 
 Changes since 0.1.4:
 

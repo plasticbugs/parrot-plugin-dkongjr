@@ -193,7 +193,12 @@ fi
 # right). (b) The same card again with the page left shut: 5 lives from the
 # start. (c) A card with no file, the page never opened: none made, and 3
 # lives. (e) A card with no file, lives set to 5: the page says the change
-# isn't saved, the game starts again with them, and no file is made. The
+# isn't saved, the game starts again with them, and no file is made. (f)
+# In a game, the page opened and closed with nothing changed, once with 3
+# and once with fire (a jump): the page stays up while fire is held and
+# closes when it's let go, so the game never sees it, and the two runs'
+# lists are the same bytes. A third run presses fire just after the page
+# has closed: Jr. jumps, so a jump would show. The
 # game's lists are a little longer than this model's frame (they run back
 # to back), which it fails: those failures are allowed, no others. The run
 # that changes the file is played to the real kernel in MAME too.
@@ -285,13 +290,30 @@ if wanted donkey-kong-jr-dips && command -v hdiutil >/dev/null 2>&1; then
         o=$out/donkey-kong-jr-dips-notsaved
         if grep -q 'note "DKJR: settings not saved"' "$o/log.txt"; then echo "  the note: DKJR: settings not saved"
         else echo "  FAIL: no note that the change wasn't saved"; status=1; fi
-        if [ "$(lit "$o/changed.png" 0 152 256 8)" -gt 0 ]; then echo "  the page: NOT SAVED: NEEDS FIRMWARE 1.14 (row 19 lit)"
+        if [ "$(lit "$o/changed.png" 0 152 256 8)" -gt 0 ]; then echo "  the page: NOT SAVED: GET FIRMWARE 1.14 (row 19 lit)"
         else echo "  FAIL: the page doesn't say the change isn't saved"; status=1; fi
         lives donkey-kong-jr-dips-notsaved "$o/lives.png" 4
         dip=$(dip_bytes "$out/card-notsaved.cdr")
         if [ "$dip" = none ]; then echo "  macOS: no dkongjr.dip made (DIPS_NO_CREATE)"
         else echo "  FAIL: dkongjr.dip was made: $dip"; status=1; fi
         fsck_card "$out/card-notsaved.cdr"
+        # (f) the page opened at 20000 in a game, closed with 3 or with fire
+        # (pressed at 20300, let go at 20600)
+        in_game="3500:key=* 3650:key= 4500:key=1 4650:key= 20000:key=3 20100:key= 20200:snap=page"
+        after="20800:snap=after 21200:snap=later"
+        jr_dips donkey-kong-jr-dips-close3 "$out/card-nodips.cdr" 22000 "$in_game 20300:key=3 20500:snap=closing 20600:key= $after"
+        jr_dips donkey-kong-jr-dips-closefire "$out/card-nodips.cdr" 22000 "$in_game 20300:joy=fire 20500:snap=closing 20600:joy= $after"
+        jr_dips donkey-kong-jr-dips-firejump "$out/card-nodips.cdr" 22000 "$in_game 20300:key=3 20600:key= 20650:joy=fire 20850:joy= $after"
+        c3=$out/donkey-kong-jr-dips-close3 cf=$out/donkey-kong-jr-dips-closefire
+        if cmp -s "$cf/page.png" "$cf/closing.png"; then echo "  the page stays up while fire is held"
+        else echo "  FAIL: the page didn't stay up while fire was held"; status=1; fi
+        if cmp -s "$c3/lists.bin" "$cf/lists.bin"; then echo "  closed with fire: the same lists as closed with 3 (no jump)"
+        else echo "  FAIL: closing with fire gave other lists than closing with 3"; status=1; fi
+        if cmp -s "$c3/later.png" "$out/donkey-kong-jr-dips-firejump/later.png"; then echo "  FAIL: fire just after the page closed made no jump"; status=1
+        else echo "  fire just after the page closed: a jump (the picture differs)"; fi
+        dip=$(dip_bytes "$out/card-nodips.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: still no dkongjr.dip (nothing changed)"
+        else echo "  FAIL: dkongjr.dip was made: $dip"; status=1; fi
     fi
   fi
 fi

@@ -4,7 +4,8 @@
 // builds every .c in src/ and only the SDK files it names.
 //
 // DIPS_NO_CREATE: the plugin has too little RAM left for fsro's fs_create()
-// (about 7.7 KB), so it writes only into a dkongjr.dip that's there. The
+// and the writing it brings (lib/dips/dipscard.h: 14 to 20 KB in the
+// plugins measured), so it writes only into a dkongjr.dip that's there. The
 // menu makes it from firmware 1.14 (USES dips in CMakeLists.txt); under an
 // older menu the page says a change isn't saved. Set here, not in
 // CMakeLists.txt, so the Mac's tests build it the same way.
