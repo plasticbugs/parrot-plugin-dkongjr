@@ -14,7 +14,9 @@
 # own CMake functions are in sdk/firmware/revc/sdk/cvplugin.cmake:
 # cvkernel_use, cvframes_use, cvcart_features (the USB features, the PSRAM
 # and the card: docs/features.md), cvcart_plugin; and by hand cvsd_use,
-# cvpsram_use, cvpad_use.
+# cvpsram_use, cvpad_use. Both USB ways build the USB code at -Os
+# (CVUSB_OPTIMIZE); ${CVPAD_SOURCES} names the pad files, for a plugin that
+# sets their flags itself instead of listing them.
 #
 # The pico-sdk: -DPICO_SDK_PATH=dir, or the environment's PICO_SDK_PATH, or
 # -DPICO_SDK_FETCH_FROM_GIT=ON (version 2.1.1).
@@ -63,9 +65,32 @@ endfunction()
 # and all the cart's frame plugins are built with it. cvscale.c (the 3/4
 # scaler, cvscale.h) is built in too. The linker leaves it out if nothing
 # calls it.
+#
+#   parrotcart_frames(mygame [CONTROLLER2] [BACK_TO_BACK])
+#
+# CONTROLLER2: the kernel reads the console's controller 2 as well, for
+# cvf_input2(). It costs 179 Z80 cycles at the start of every frame, so
+# leave it out of a plugin that doesn't read controller 2.
+#
+# BACK_TO_BACK: the plugin makes its lists a little longer than a frame, so
+# the console runs them one straight after another and a list's length is
+# the sample clock (sample sound through the three-tone DAC). It changes
+# nothing on the cart (the plugin can test CVF_BACK_TO_BACK); it tells the
+# models in test/ and sim/ to check those lists as back to back instead of
+# failing them for running past their frame (docs/testing.md).
 function(parrotcart_frames TARGET)
+    cmake_parse_arguments(P "CONTROLLER2;BACK_TO_BACK" "" "" ${ARGN})
+    if (P_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "parrotcart_frames(${TARGET}): ${P_UNPARSED_ARGUMENTS}? The options are CONTROLLER2 and BACK_TO_BACK")
+    endif()
+    if (P_BACK_TO_BACK)
+        target_compile_definitions(${TARGET} PRIVATE CVF_BACK_TO_BACK=1)
+    endif()
     cvframes_use(${TARGET})
     cvframes_serve2(${TARGET})
+    if (P_CONTROLLER2)
+        cvframes_controller2(${TARGET})
+    endif()
     target_sources(${TARGET} PRIVATE ${PARROTCART_SDK}/sdk/cvscale.c)
     target_include_directories(${TARGET} PRIVATE ${PARROTCART_DIR}/lib ${PARROTCART_SDK}/midihello)
     _parrotcart_common(${TARGET})
@@ -137,4 +162,13 @@ function(_parrotcart_common TARGET)
     pico_enable_stdio_usb(${TARGET} 0)
     pico_enable_stdio_uart(${TARGET} 0)
     target_compile_options(${TARGET} PRIVATE -Wall -Wextra -Wno-stringop-truncation)
+    # after each link, the RAM it leaves below the launch block at
+    # 0x2007EC00, and by how much it's over when it doesn't fit
+    # (cmake/ramfit.sh; the link itself is unchanged). A copy of the kit
+    # without ramfit.sh, or a machine without sh, links as before.
+    find_program(PARROTCART_SH sh)
+    if(EXISTS "${PARROTCART_DIR}/cmake/ramfit.sh" AND PARROTCART_SH)
+        set_property(TARGET ${TARGET} PROPERTY RULE_LAUNCH_LINK
+            "\"${PARROTCART_SH}\" \"${PARROTCART_DIR}/cmake/ramfit.sh\" \"${CMAKE_OBJDUMP}\" ${TARGET} --")
+    endif()
 endfunction()
